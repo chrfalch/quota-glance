@@ -1,0 +1,42 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A11000000000000000000001 = { isa = PBXProject; attributes = { LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; }; buildConfigurationList = A1100000000000000000000A; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = A11000000000000000000003; productRefGroup = A11000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = ( A11000000000000000000002, ); };
+		A11000000000000000000002 = { isa = PBXNativeTarget; buildConfigurationList = A1100000000000000000000B; buildPhases = ( A11000000000000000000007, A11000000000000000000008, A11000000000000000000009, ); buildRules = (); dependencies = (); name = "Quota Glance"; productName = "Quota Glance"; productReference = A1100000000000000000001D; productType = "com.apple.product-type.application"; };
+		A11000000000000000000003 = { isa = PBXGroup; children = ( A11000000000000000000004, A11000000000000000000006, ); sourceTree = "<group>"; };
+		A11000000000000000000004 = { isa = PBXGroup; children = ( A11000000000000000000014, A11000000000000000000015, A11000000000000000000016, A11000000000000000000017, A11000000000000000000005, A1100000000000000000001B, A1100000000000000000001C, ); path = QuotaGlance; sourceTree = "<group>"; };
+		A11000000000000000000005 = { isa = PBXGroup; children = ( A11000000000000000000018, A11000000000000000000019, A1100000000000000000001A, ); path = Core; sourceTree = "<group>"; };
+		A11000000000000000000006 = { isa = PBXGroup; children = ( A1100000000000000000001D, ); name = Products; sourceTree = "<group>"; };
+		A11000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( A11000000000000000000028, A11000000000000000000029, A1100000000000000000002A, A1100000000000000000002B, A1100000000000000000002C, A1100000000000000000002D, A1100000000000000000002E, ); runOnlyForDeploymentPostprocessing = 0; };
+		A11000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A11000000000000000000009 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( A1100000000000000000002F, ); runOnlyForDeploymentPostprocessing = 0; };
+		A1100000000000000000000A = { isa = XCConfigurationList; buildConfigurations = ( A1100000000000000000000C, A1100000000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1100000000000000000000B = { isa = XCConfigurationList; buildConfigurations = ( A1100000000000000000000E, A1100000000000000000000F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1100000000000000000000C = { isa = XCBuildConfiguration; buildSettings = { CLANG_ENABLE_MODULES = YES; SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 5.0; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		A1100000000000000000000D = { isa = XCBuildConfiguration; buildSettings = { CLANG_ENABLE_MODULES = YES; SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 5.0; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_COMPILATION_MODE = wholemodule; }; name = Release; };
+		A1100000000000000000000E = { isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; CURRENT_PROJECT_VERSION = 1; ENABLE_APP_SANDBOX = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = QuotaGlance/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.quotaglance.app; PRODUCT_NAME = "$(TARGET_NAME)"; }; name = Debug; };
+		A1100000000000000000000F = { isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; CURRENT_PROJECT_VERSION = 1; ENABLE_APP_SANDBOX = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = QuotaGlance/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.quotaglance.app; PRODUCT_NAME = "$(TARGET_NAME)"; }; name = Release; };
+		A11000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaGlanceApp.swift; sourceTree = "<group>"; };
+		A11000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewView.swift; sourceTree = "<group>"; };
+		A11000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
+		A11000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionStore.swift; sourceTree = "<group>"; };
+		A11000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Usage.swift; sourceTree = "<group>"; };
+		A11000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebUsage.swift; sourceTree = "<group>"; };
+		A1100000000000000000001A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexUsage.swift; sourceTree = "<group>"; };
+		A1100000000000000000001B = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A1100000000000000000001C = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1100000000000000000001D = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Quota Glance.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A11000000000000000000028 = { isa = PBXBuildFile; fileRef = A11000000000000000000014; };
+		A11000000000000000000029 = { isa = PBXBuildFile; fileRef = A11000000000000000000015; };
+		A1100000000000000000002A = { isa = PBXBuildFile; fileRef = A11000000000000000000016; };
+		A1100000000000000000002B = { isa = PBXBuildFile; fileRef = A11000000000000000000017; };
+		A1100000000000000000002C = { isa = PBXBuildFile; fileRef = A11000000000000000000018; };
+		A1100000000000000000002D = { isa = PBXBuildFile; fileRef = A11000000000000000000019; };
+		A1100000000000000000002E = { isa = PBXBuildFile; fileRef = A1100000000000000000001A; };
+		A1100000000000000000002F = { isa = PBXBuildFile; fileRef = A1100000000000000000001B; };
+	};
+	rootObject = A11000000000000000000001;
+}
