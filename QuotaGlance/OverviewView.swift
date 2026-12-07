@@ -33,7 +33,18 @@ struct OverviewView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.top, 13)
+            .padding(.bottom, store.paceSummary == nil ? 13 : 8)
+
+            if let summary = store.paceSummary {
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
 
             Divider()
 
@@ -45,7 +56,7 @@ struct OverviewView: View {
                         .accessibilityHidden(true)
                     Text("Add a subscription")
                         .font(.headline)
-                    Text("Track Claude, Gemini, and Codex usage.")
+                    Text("Track Claude, Antigravity, and Codex usage.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Button("Open Settings", action: openSettings)
@@ -125,14 +136,16 @@ private struct UsageCard: View {
                         .fixedSize()
                         .accessibilityLabel("Lowest quota, \(current.remainingText)")
                 }
-                Link(destination: subscription.dashboard) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .padding(5)
+                if let dashboard = subscription.dashboard {
+                    Link(destination: dashboard) {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(5)
+                    }
+                    .foregroundStyle(.secondary)
+                    .help("Open usage dashboard")
+                    .accessibilityLabel("Open usage dashboard for \(subscription.name)")
                 }
-                .foregroundStyle(.secondary)
-                .help("Open usage dashboard")
-                .accessibilityLabel("Open usage dashboard for \(subscription.name)")
             }
 
             if let issue = reading.issue {
@@ -184,6 +197,18 @@ private struct WindowRow: View {
     let window: UsageWindow
     let current: Bool
 
+    private static let remainingGradient = LinearGradient(
+        stops: [
+            .init(color: Color(nsColor: UsageLevel.critical.fill), location: 0),
+            .init(color: Color(nsColor: UsageLevel.critical.fill), location: 0.10),
+            .init(color: Color(nsColor: UsageLevel.low.fill), location: 0.30),
+            .init(color: Color(nsColor: UsageLevel.low.fill), location: 0.50),
+            .init(color: Color(nsColor: UsageLevel.available.fill), location: 0.80),
+            .init(color: Color(nsColor: UsageLevel.available.fill), location: 1)
+        ],
+        startPoint: .leading, endPoint: .trailing
+    )
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -195,12 +220,21 @@ private struct WindowRow: View {
             }
             .font(.caption)
             GeometryReader { geometry in
+                let filledWidth = geometry.size.width * window.remaining / 100
                 Capsule()
                     .fill(.primary.opacity(0.08))
                     .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(Color(nsColor: (current ? window.level : .unknown).fill))
-                            .frame(width: geometry.size.width * window.remaining / 100)
+                        if filledWidth > 0 {
+                            Group {
+                                if current {
+                                    Self.remainingGradient
+                                } else {
+                                    Color(nsColor: UsageLevel.unknown.fill)
+                                }
+                            }
+                            // Keep the color scale tied to the full track as the capsule gets shorter.
+                            .mask(alignment: .leading) { Capsule().frame(width: filledWidth) }
+                        }
                     }
             }
             .frame(height: 3)
@@ -220,11 +254,15 @@ struct ProviderSquare: View {
     let level: UsageLevel
 
     var body: some View {
-        Text(provider.glyph)
-            .font(.system(size: 13, weight: .bold, design: .monospaced))
-            .foregroundStyle(Color(nsColor: level.ink))
+        let shape = RoundedRectangle(cornerRadius: 7)
+        Image(provider.markAsset)
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 18, height: 18)
             .frame(width: 28, height: 28)
-            .background(Color(nsColor: level.fill), in: RoundedRectangle(cornerRadius: 7))
+            .background(.white, in: shape)
+            .overlay { shape.strokeBorder(Color(nsColor: level.fill), lineWidth: 2) }
             .accessibilityHidden(true)
     }
 }

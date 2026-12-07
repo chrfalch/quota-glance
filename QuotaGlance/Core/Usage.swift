@@ -1,37 +1,49 @@
 import Foundation
 
 enum Provider: String, CaseIterable, Codable, Identifiable, Sendable {
-    case claude, gemini, chatGPT
+    case claude, chatGPT, gemini
 
     var id: Self { self }
 
     var name: String {
         switch self {
         case .claude: "Claude"
-        case .gemini: "Gemini"
+        case .gemini: "Gemini · Antigravity"
         case .chatGPT: "ChatGPT · Codex"
         }
     }
 
-    var glyph: String {
+    var markAsset: String {
         switch self {
-        case .claude: "C"
-        case .gemini: "G"
-        case .chatGPT: "O"
+        case .claude: "ProviderClaude"
+        case .gemini: "ProviderGemini"
+        case .chatGPT: "ProviderOpenAI"
         }
     }
 
-    var needsBrowserSession: Bool { self != .chatGPT }
+    var installURL: URL {
+        switch self {
+        case .claude: URL(string: "https://code.claude.com/docs/en/setup")!
+        case .gemini: URL(string: "https://antigravity.google/download")!
+        case .chatGPT: URL(string: "https://developers.openai.com/codex/cli")!
+        }
+    }
+}
+
+struct ProviderSignIn: Sendable {
+    let url: URL
+    var deviceCode: String?
+    var submitCode: (@Sendable (String) -> Void)?
 }
 
 struct Subscription: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let provider: Provider
     var name: String
-    var organizationID: UUID?
-    var googleAccountIndex = 0
     var codexExecutable = ""
     var codexHome = ""
+    var codexManagedProfile: Bool?
+    var cliProfile: String?
 
     init(id: UUID = UUID(), provider: Provider, name: String) {
         self.id = id
@@ -39,22 +51,20 @@ struct Subscription: Identifiable, Codable, Equatable, Sendable {
         self.name = name
     }
 
-    var geminiAccountPath: String {
-        googleAccountIndex > 0 ? "/u/\(googleAccountIndex)" : ""
-    }
+    var requiresReconnect: Bool { provider != .chatGPT && cliProfile == nil }
 
-    var dashboard: URL {
+    var dashboard: URL? {
         switch provider {
-        case .claude: URL(string: "https://claude.ai/settings/usage")!
-        case .gemini: URL(string: "https://gemini.google.com\(geminiAccountPath)/usage")!
-        case .chatGPT: URL(string: "https://chatgpt.com/codex/settings/usage")!
+        case .claude: URL(string: "https://claude.ai/settings/usage")
+        case .gemini: nil
+        case .chatGPT: URL(string: "https://chatgpt.com/codex/settings/usage")
         }
     }
 
     func hasSameSource(as other: Self) -> Bool {
-        provider == other.provider && organizationID == other.organizationID
-            && googleAccountIndex == other.googleAccountIndex
+        provider == other.provider && cliProfile == other.cliProfile
             && codexExecutable == other.codexExecutable && codexHome == other.codexHome
+            && codexManagedProfile == other.codexManagedProfile
     }
 }
 
@@ -62,12 +72,14 @@ struct UsageWindow: Sendable {
     let name: String
     let usedPercent: Double
     let resetsAt: Date?
+    let durationMinutes: Int?
 
-    init?(name: String, usedPercent: Double?, resetsAt: Date?) {
+    init?(name: String, usedPercent: Double?, resetsAt: Date?, durationMinutes: Int? = nil) {
         guard let usedPercent, usedPercent.isFinite, usedPercent >= 0 else { return nil }
         self.name = name
         self.usedPercent = min(100, usedPercent)
         self.resetsAt = resetsAt
+        self.durationMinutes = durationMinutes.flatMap { $0 > 0 ? $0 : nil }
     }
 
     var remaining: Double { 100 - usedPercent }
@@ -123,29 +135,19 @@ struct UsageReading {
 }
 
 enum UsageError: LocalizedError, Equatable {
-    case missingSession, signInAgain, invalidSession, noWindows, unexpectedResponse
-    case verification, rateLimited, http(Int), network
-    case noOrganization, chooseOrganization, organizationNotFound
-    case codexMissing, codexSignIn, codexTimedOut, codexFailed
+    case reconnect, noWindows, unexpectedResponse
+    case codexMissing, codexSignIn, codexTimedOut, codexFailed, codexLoginFailed
 
     var errorDescription: String? {
         switch self {
-        case .missingSession: "Edit this subscription in Settings to add its browser session."
-        case .signInAgain: "Open the usage dashboard, sign in, then update the browser session in Settings."
-        case .invalidSession: "Enter a valid session value copied from the usage dashboard."
+        case .reconnect: "Reconnect this subscription in Settings to use its provider CLI."
         case .noWindows: "The provider returned no quota windows for this account."
         case .unexpectedResponse: "The provider returned an unrecognized usage response."
-        case .verification: "Complete verification on the provider’s dashboard, then update the session."
-        case .rateLimited: "The provider paused usage requests. Try again later."
-        case .http(let status): "The usage request returned HTTP \(status)."
-        case .network: "The provider couldn’t be reached. Quota Glance will retry."
-        case .noOrganization: "This Claude login has no subscription workspace."
-        case .chooseOrganization: "This Claude login has several workspaces. Enter its organization ID in Settings."
-        case .organizationNotFound: "This Claude login couldn’t find the organization entered in Settings."
-        case .codexMissing: "Install the Codex CLI or set its executable path in Settings."
-        case .codexSignIn: "Run codex login with the ChatGPT account for this subscription."
-        case .codexTimedOut: "The Codex CLI timed out while reading usage."
-        case .codexFailed: "The Codex CLI couldn’t read usage. Check your login and update the CLI if needed."
+        case .codexMissing: "Install the Codex CLI to connect this subscription."
+        case .codexSignIn: "Reconnect this ChatGPT subscription in Settings."
+        case .codexTimedOut: "The Codex CLI timed out. Try again."
+        case .codexFailed: "Codex couldn’t complete the request. Update the Codex CLI and try again."
+        case .codexLoginFailed: "ChatGPT sign-in didn’t finish. Try connecting again."
         }
     }
 }

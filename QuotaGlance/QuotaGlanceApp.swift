@@ -7,6 +7,20 @@ enum QuotaGlanceApp {
     @MainActor
     static func main() {
         let app = NSApplication.shared
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        appItem.submenu = NSMenu()
+        mainMenu.addItem(appItem)
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        app.mainMenu = mainMenu
+
         let controller = MenuBarController()
         app.delegate = controller
         app.run()
@@ -95,29 +109,34 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             let (subscription, window) = pair
             return "\(subscription.name) (\(subscription.provider.name)): \(window?.remainingText ?? "usage unavailable")"
         }.joined(separator: "\n")
+        let entries = zip(subscriptions, windows).map { ($0.provider, $1?.level ?? .unknown) }
+        button.image = Self.statusImage(for: entries)
+        button.toolTip = description
+        button.setAccessibilityLabel("Quota Glance. \(description)")
+    }
+
+    static func statusImage(for entries: [(Provider, UsageLevel)]) -> NSImage {
         let side = 13.0
         let spacing = 4.0
-        let width = Double(subscriptions.count) * (side + spacing) - spacing
+        let border = 1.25
+        let radius = 3.0
+        let width = Double(entries.count) * (side + spacing) - spacing
         let image = NSImage(size: NSSize(width: width, height: 17), flipped: false) { _ in
-            let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .bold)
-            for (index, pair) in zip(subscriptions, windows).enumerated() {
-                let (subscription, window) = pair
-                let level = window?.level ?? .unknown
+            for (index, entry) in entries.enumerated() {
+                let (provider, level) = entry
                 let rect = NSRect(x: Double(index) * (side + spacing), y: 2, width: side, height: side)
                 level.fill.setFill()
-                NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-                let glyph = subscription.provider.glyph as NSString
-                let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: level.ink]
-                let size = glyph.size(withAttributes: attributes)
-                glyph.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
-                           withAttributes: attributes)
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+                let interior = rect.insetBy(dx: border, dy: border)
+                let innerRadius = radius - border
+                NSColor.white.setFill()
+                NSBezierPath(roundedRect: interior, xRadius: innerRadius, yRadius: innerRadius).fill()
+                NSImage(named: provider.markAsset)?.draw(in: rect.insetBy(dx: 1.75, dy: 1.75))
             }
             return true
         }
         image.isTemplate = false
-        button.image = image
-        button.toolTip = description
-        button.setAccessibilityLabel("Quota Glance. \(description)")
+        return image
     }
 }
 
@@ -128,13 +147,6 @@ extension UsageLevel {
         case .low: NSColor(srgbRed: 0.98, green: 0.76, blue: 0.30, alpha: 1)
         case .critical: NSColor(srgbRed: 0.80, green: 0.20, blue: 0.27, alpha: 1)
         case .unknown: NSColor(srgbRed: 0.38, green: 0.41, blue: 0.46, alpha: 1)
-        }
-    }
-
-    var ink: NSColor {
-        switch self {
-        case .available, .low: NSColor(srgbRed: 0.07, green: 0.13, blue: 0.13, alpha: 1)
-        case .critical, .unknown: .white
         }
     }
 }

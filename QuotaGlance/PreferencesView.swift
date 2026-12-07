@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -34,7 +35,7 @@ struct PreferencesView: View {
                         .accessibilityHidden(true)
                     Text("No subscriptions yet")
                         .font(.headline)
-                    Text("Add a Claude, Gemini, or ChatGPT account to begin.")
+                    Text("Connect a provider to see its coding quota.")
                         .font(.subheadline)
                 }
                 .foregroundStyle(.secondary)
@@ -82,9 +83,7 @@ struct PreferencesView: View {
         .padding(22)
         .frame(minWidth: 490, minHeight: 415)
         .sheet(item: $editor) { route in
-            SubscriptionEditor(subscription: route.subscription) { subscription, session in
-                try store.save(subscription, newSession: session)
-            }
+            SubscriptionEditor(store: store, subscription: route.subscription)
         }
         .alert("Remove subscription?", isPresented: Binding(
             get: { removal != nil },
@@ -100,7 +99,7 @@ struct PreferencesView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { subscription in
-            Text("Remove \(subscription.name) and any saved session for it from Quota Glance?")
+            Text("Remove \(subscription.name) and its Quota Glance CLI profile?")
         }
         .alert("Couldn’t remove subscription", isPresented: Binding(
             get: { error != nil }, set: { if !$0 { error = nil } }
@@ -128,8 +127,9 @@ struct PreferencesView: View {
             Text(current?.remainingText ?? (reading?.refreshing == true ? "Checking…" : "Unavailable"))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-            Button("Edit…") { editor = EditorRoute(subscription: subscription) }
-                .accessibilityLabel("Edit \(subscription.name)")
+            Button(subscription.requiresReconnect ? "Reconnect…" : "Edit…") {
+                editor = EditorRoute(subscription: subscription)
+            }
             Button {
                 removal = subscription
             } label: {
@@ -160,169 +160,226 @@ struct PreferencesView: View {
 @MainActor
 private struct SubscriptionEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: SubscriptionStore
+    let subscription: Subscription?
+
     @State private var provider: Provider
     @State private var name: String
-    @State private var organization: String
-    @State private var googleAccount: String
-    @State private var codexExecutable: String
-    @State private var codexHome: String
-    @State private var browserSession = ""
-    @State private var showsHelp: Bool
+    @State private var signIn: ProviderSignIn?
+    @State private var signInTask: Task<Void, Never>?
+    @State private var attempt: UUID?
+    @State private var code = ""
+    @FocusState private var codeFocused: Bool
+    @State private var codeSubmitted = false
     @State private var error: String?
+    @State private var needsAntigravityUpdate = false
 
-    let subscription: Subscription?
-    let save: (Subscription, String?) throws -> Void
-
-    init(subscription: Subscription?, save: @escaping (Subscription, String?) throws -> Void) {
+    init(store: SubscriptionStore, subscription: Subscription?) {
+        self.store = store
         self.subscription = subscription
-        self.save = save
         _provider = State(initialValue: subscription?.provider ?? .claude)
         _name = State(initialValue: subscription?.name ?? "")
-        _organization = State(initialValue: subscription?.organizationID?.uuidString.lowercased() ?? "")
-        _googleAccount = State(initialValue: String(subscription?.googleAccountIndex ?? 0))
-        _codexExecutable = State(initialValue: subscription?.codexExecutable ?? "")
-        _codexHome = State(initialValue: subscription?.codexHome ?? "")
-        _showsHelp = State(initialValue: subscription == nil)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 15) {
             Text(subscription == nil ? "Add Subscription" : "Edit Subscription")
                 .font(.title2.weight(.semibold))
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 13) {
-                    if subscription == nil {
-                        Picker("Provider", selection: $provider) {
-                            ForEach(Provider.allCases) { Text($0.name).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .accessibilityLabel("Provider")
-                    }
-
-                    field("Name", placeholder: "Personal, Work, or Max", text: $name)
-
-                    if provider.needsBrowserSession {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(provider == .claude ? "Claude session key" : "Gemini Cookie header")
-                                .font(.subheadline.weight(.semibold))
-                            SecureField(
-                                subscription == nil ? "Paste from your browser" : "Leave blank to keep the saved session",
-                                text: $browserSession
-                            )
-                            Text("Saved in your Mac’s Keychain.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        if provider == .claude {
-                            field("Organization ID (optional)", placeholder: "Workspace UUID", text: $organization)
-                        } else {
-                            field("Google account index", placeholder: "0", text: $googleAccount)
-                        }
-                    } else {
-                        field("Codex executable (optional)", placeholder: "Find Codex automatically", text: $codexExecutable)
-                        field("Codex home (optional)", placeholder: "~/.codex", text: $codexHome)
-                    }
-
-                    DisclosureGroup("Connection instructions", isExpanded: $showsHelp) {
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(connectionInstructions)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Link("Open usage dashboard", destination: dashboard)
-                            if provider == .chatGPT {
-                                Link("Codex CLI setup", destination: URL(string: "https://developers.openai.com/codex/cli")!)
-                            }
-                        }
-                        .font(.caption)
-                        .padding(.top, 5)
+            if subscription == nil {
+                Picker("Provider", selection: $provider) {
+                    ForEach(Provider.allCases) { option in
+                        Label(option.name, image: option.markAsset).tag(option)
                     }
                 }
-                .padding(1)
+                .pickerStyle(.menu)
+                .disabled(connecting)
             }
-            if let error {
-                Text(error)
-                    .font(.callout)
+
+            TextField("Name", text: $name, prompt: Text("Optional, for example Work"))
+                .disabled(connecting)
+
+            if let signIn {
+                signInControls(signIn)
+            } else if connecting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Starting \(provider.name) sign-in…")
+                }
+                .foregroundStyle(.secondary)
+            } else if !installed {
+                Link("Install the \(provider.name) CLI", destination: provider.installURL)
+            } else if provider == .gemini {
+                Text("Tracks Antigravity’s Gemini coding quota.")
+                    .foregroundStyle(.secondary)
+            }
+
+            if let problem = error {
+                Text(problem)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if needsAntigravityUpdate {
+                Link("Get Antigravity CLI", destination: provider.installURL)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(subscription == nil ? "Add" : "Save", action: commit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 465, height: 450)
-        .onChange(of: provider) { _, _ in
-            browserSession = ""
-            error = nil
-        }
-    }
-
-    private func field(_ label: String, placeholder: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.subheadline.weight(.semibold))
-            TextField(placeholder, text: text)
-                .accessibilityLabel(Text(label))
-        }
-    }
-
-    private var dashboard: URL {
-        var draft = Subscription(provider: provider, name: name)
-        if let index = Int(googleAccount), index >= 0 { draft.googleAccountIndex = index }
-        return draft.dashboard
-    }
-
-    private var connectionInstructions: String {
-        switch provider {
-        case .claude:
-            "In Chrome, sign in to the Claude account you want to track. Open the usage dashboard, press ⌥⌘I, select Network, then reload the page. Select the usage request on claude.ai and copy the sessionKey value from its Cookies tab. For a login with several Claude workspaces, copy the UUID between organizations/ and /usage from that request’s URL."
-        case .gemini:
-            "In Chrome, open your Gemini usage dashboard. Press ⌥⌘I, select Network, then reload. Select the executeQuery request on gemini.google.com and copy the Cookie value under Headers → Request Headers. In the dashboard URL, /u/1 means account index 1, /u/2 means 2, and no /u/ segment means 0."
-        case .chatGPT:
-            "Install the Codex CLI, then run codex login in Terminal and choose your ChatGPT account. For a second account, run CODEX_HOME=$HOME/.codex-work codex login and enter ~/.codex-work as its Codex home. The square shows Codex quota included with your ChatGPT plan."
-        }
-    }
-
-    private func commit() {
-        var draft = subscription ?? Subscription(provider: provider, name: "")
-        draft.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let organization = organization.trimmingCharacters(in: .whitespacesAndNewlines)
-        let session = browserSession.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch provider {
-        case .claude:
-            draft.organizationID = UUID(uuidString: organization)
-            if !organization.isEmpty, draft.organizationID == nil {
-                error = "Enter a Claude organization UUID."
-                return
-            }
-        case .gemini:
-            guard let index = Int(googleAccount.trimmingCharacters(in: .whitespacesAndNewlines)), index >= 0 else {
-                error = "Enter a Google account index of 0 or higher."
-                return
-            }
-            draft.googleAccountIndex = index
-        case .chatGPT:
-            draft.codexExecutable = codexExecutable.trimmingCharacters(in: .whitespacesAndNewlines)
-            draft.codexHome = codexHome.trimmingCharacters(in: .whitespacesAndNewlines)
-            for path in [draft.codexExecutable, draft.codexHome] where !path.isEmpty {
-                guard path.hasPrefix("/") || path.hasPrefix("~/") else {
-                    error = "Enter an absolute path or a path starting with ~/."
-                    return
+                if !connecting {
+                    if subscription != nil {
+                        Button("Save Name") { save(draft) }
+                    }
+                    Button(subscription == nil ? "Connect" : "Reconnect", action: connect)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
                 }
             }
         }
+        .padding(22)
+        .frame(width: 440)
+        .onChange(of: provider) { _, _ in
+            error = nil
+            needsAntigravityUpdate = false
+        }
+        .onDisappear {
+            attempt = nil
+            signInTask?.cancel()
+        }
+    }
+
+    private var connecting: Bool { signInTask != nil }
+
+    private var installed: Bool {
+        provider == .chatGPT ? CodexUsage.isInstalled(for: draft) : ProviderCLI.isInstalled(provider)
+    }
+
+    private var draft: Subscription {
+        var value = subscription ?? Subscription(provider: provider, name: "")
+        let nickname = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if nickname.isEmpty {
+            let names = Set(store.subscriptions.filter { $0.id != value.id }.map(\.name))
+            var candidate = provider.name
+            var suffix = 1
+            while names.contains(candidate) {
+                suffix += 1
+                candidate = "\(provider.name) \(suffix)"
+            }
+            value.name = candidate
+        } else {
+            value.name = nickname
+        }
+        return value
+    }
+
+    private func signInControls(_ signIn: ProviderSignIn) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let deviceCode = signIn.deviceCode {
+                Text(deviceCode)
+                    .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                    .textSelection(.enabled)
+                Text("Enter this code on the provider’s sign-in page.")
+                    .foregroundStyle(.secondary)
+                Button("Copy Code & Open Browser") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(deviceCode, forType: .string)
+                    openBrowser(signIn.url)
+                }
+                .buttonStyle(.borderedProminent)
+            } else if let submit = signIn.submitCode, !codeSubmitted {
+                Text(provider == .gemini
+                     ? "Enter the code or callback URL from the Antigravity page."
+                     : "Enter the code shown in your browser.")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    SecureField("Authorization code", text: $code)
+                        .focused($codeFocused)
+                        .task { codeFocused = true }
+                    Button("Paste") {
+                        if let copied = NSPasteboard.general.string(forType: .string) {
+                            code = copied.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                        codeFocused = true
+                    }
+                    .accessibilityLabel("Paste authorization code")
+                }
+                Button("Submit Code") {
+                    submit(code.trimmingCharacters(in: .whitespacesAndNewlines))
+                    code = ""
+                    codeSubmitted = true
+                }
+                .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Open Browser Again") { openBrowser(signIn.url) }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(codeSubmitted ? "Completing sign-in…" : "Finish signing in in your browser.")
+                }
+                .foregroundStyle(.secondary)
+                if !codeSubmitted {
+                    Button("Open Browser Again") { openBrowser(signIn.url) }
+                }
+            }
+        }
+    }
+
+    private func connect() {
+        error = nil
+        needsAntigravityUpdate = false
+        guard installed else {
+            error = "Install the provider CLI, then try connecting again."
+            return
+        }
+        let value = store.prepareConnection(draft)
+        let id = UUID()
+        attempt = id
+        let handoff: @Sendable (ProviderSignIn) -> Void = { next in
+            Task { @MainActor in
+                guard attempt == id else { return }
+                let shouldOpen = signIn?.url != next.url && next.deviceCode == nil
+                signIn = next
+                code = ""
+                codeSubmitted = false
+                if shouldOpen { openBrowser(next.url) }
+            }
+        }
+        signInTask = Task {
+            do {
+                if value.provider == .chatGPT {
+                    try await CodexUsage.connect(value, handoff: handoff)
+                } else {
+                    try await ProviderCLI.connect(value, handoff: handoff)
+                }
+                try Task.checkCancellation()
+                try store.save(value)
+                dismiss()
+            } catch {
+                store.discardProfile(value)
+                if !Task.isCancelled {
+                    self.error = error.localizedDescription
+                    if case .updateAntigravity? = error as? ProviderCLIError { needsAntigravityUpdate = true }
+                }
+            }
+            if attempt == id { attempt = nil }
+            signInTask = nil
+            signIn = nil
+            code = ""
+        }
+    }
+
+    private func save(_ value: Subscription) {
         do {
-            try save(draft, session.isEmpty ? nil : session)
+            try store.save(value)
             dismiss()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    private func openBrowser(_ url: URL) {
+        if !NSWorkspace.shared.open(url) {
+            error = "macOS couldn’t open the sign-in page. Try opening it again."
         }
     }
 }

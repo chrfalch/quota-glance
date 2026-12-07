@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import Security
 
 @MainActor
 final class SubscriptionStore: ObservableObject {
@@ -10,10 +9,11 @@ final class SubscriptionStore: ObservableObject {
     @Published private(set) var readings: [UUID: UsageReading] = [:]
     @Published private(set) var refreshMinutes: Int
     @Published private(set) var now = Date.now
+    @Published private var generatedPace: (text: String, validUntil: Date?)?
 
     private let defaults: UserDefaults
-    private let web = WebUsage()
     private var refreshTasks: [UUID: Task<Void, Never>] = [:]
+    private var paceTask: Task<Void, Never>?
     private var nextRefreshAt = Date.distantPast
     private var timer: AnyCancellable?
     private var wakeObserver: AnyCancellable?
@@ -29,6 +29,15 @@ final class SubscriptionStore: ObservableObject {
     }
 
     var isRefreshing: Bool { readings.values.contains(where: { $0.refreshing }) }
+
+    var paceSummary: String? {
+        guard !subscriptions.isEmpty else { return nil }
+        if isRefreshing { return "Checking quota pace…" }
+        if let generatedPace, generatedPace.validUntil.map({ now < $0 }) ?? true {
+            return generatedPace.text
+        }
+        return PaceSummary(subscriptions: subscriptions, readings: readings, now: now).fallback
+    }
 
     func start() {
         guard timer == nil else { return }
@@ -56,7 +65,7 @@ final class SubscriptionStore: ObservableObject {
         refreshAll()
     }
 
-    func save(_ subscription: Subscription, newSession: String?) throws {
+    func save(_ subscription: Subscription) throws {
         let previous = subscriptions.first(where: { $0.id == subscription.id })
         var updated = subscriptions
         if let index = updated.firstIndex(where: { $0.id == subscription.id }) {
@@ -65,51 +74,53 @@ final class SubscriptionStore: ObservableObject {
             updated.append(subscription)
         }
         let settings = try JSONEncoder().encode(updated)
-        if let newSession {
-            let cookie = try BrowserSession.normalized(newSession, for: subscription.provider)
-            try SessionKeychain.set(cookie, for: subscription.id)
-        } else if previous == nil && subscription.provider.needsBrowserSession {
-            throw UsageError.missingSession
-        }
-        if newSession != nil || previous?.hasSameSource(as: subscription) != true {
+        invalidatePace()
+        if previous?.hasSameSource(as: subscription) != true {
             cancelRefresh(for: subscription.id)
             readings.removeValue(forKey: subscription.id)
         }
         defaults.set(settings, forKey: Self.subscriptionKey)
         subscriptions = updated
+        if let previous, !previous.hasSameSource(as: subscription) {
+            discardProfile(previous)
+        }
         refresh(subscription)
+        summarizeIfIdle()
     }
 
     func remove(_ subscription: Subscription) throws {
         let updated = subscriptions.filter { $0.id != subscription.id }
         let settings = try JSONEncoder().encode(updated)
-        if subscription.provider.needsBrowserSession { try SessionKeychain.remove(subscription.id) }
+        invalidatePace()
         cancelRefresh(for: subscription.id)
         readings.removeValue(forKey: subscription.id)
         defaults.set(settings, forKey: Self.subscriptionKey)
         subscriptions = updated
+        discardProfile(subscription)
+        summarizeIfIdle()
     }
 
     func refreshAll() {
+        invalidatePace()
         now = .now
         nextRefreshAt = now.addingTimeInterval(Double(refreshMinutes) * 60)
         subscriptions.forEach { refresh($0) }
+        summarizeIfIdle()
     }
 
     private func refresh(_ subscription: Subscription) {
         let id = subscription.id
+        if subscription.requiresReconnect {
+            readings[id] = UsageReading(issue: UsageError.reconnect.localizedDescription)
+            return
+        }
         guard refreshTasks[id] == nil else { return }
         readings[id, default: UsageReading()].refreshing = true
         refreshTasks[id] = Task { [weak self] in
             guard let self else { return }
             do {
-                let snapshot: UsageSnapshot
-                if subscription.provider.needsBrowserSession {
-                    let cookie = try SessionKeychain.read(id)
-                    snapshot = try await self.web.read(subscription, cookie: cookie)
-                } else {
-                    snapshot = try await CodexUsage.read(subscription)
-                }
+                let snapshot = try await (subscription.provider == .chatGPT
+                    ? CodexUsage.read(subscription) : ProviderCLI.read(subscription))
                 try Task.checkCancellation()
                 self.readings[id] = UsageReading(snapshot: snapshot)
             } catch {
@@ -121,67 +132,61 @@ final class SubscriptionStore: ObservableObject {
             }
             self.now = .now
             self.refreshTasks[id] = nil
+            self.summarizeIfIdle()
+        }
+    }
+
+    private func invalidatePace() {
+        paceTask?.cancel()
+        paceTask = nil
+        generatedPace = nil
+    }
+
+    private func summarizeIfIdle() {
+        guard refreshTasks.isEmpty, !subscriptions.isEmpty else { return }
+        let facts = PaceSummary(subscriptions: subscriptions, readings: readings, now: .now)
+        paceTask = Task { [weak self] in
+            guard let text = await facts.generate(), !Task.isCancelled,
+                  facts.validUntil.map({ Date.now < $0 }) ?? true else { return }
+            self?.generatedPace = (text, facts.validUntil)
         }
     }
 
     private func cancelRefresh(for id: UUID) {
         refreshTasks.removeValue(forKey: id)?.cancel()
     }
-}
 
-private enum SessionKeychain {
-    private static let service = "com.quotaglance.app.browser-session"
-
-    private static func query(_ id: UUID) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: id.uuidString
-        ]
+    func prepareConnection(_ subscription: Subscription) -> Subscription {
+        var draft = subscription
+        let directory = Self.profiles(for: draft.provider).appendingPathComponent(UUID().uuidString)
+        if draft.provider == .chatGPT {
+            draft.codexHome = directory.path
+            draft.codexManagedProfile = true
+        } else {
+            draft.cliProfile = directory.path
+        }
+        return draft
     }
 
-    static func read(_ id: UUID) throws -> String {
-        var attributes = query(id)
-        attributes[kSecReturnData as String] = true
-        attributes[kSecMatchLimit as String] = kSecMatchLimitOne
-        attributes[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(attributes as CFDictionary, &result)
-        if status == errSecItemNotFound { throw UsageError.missingSession }
-        guard status == errSecSuccess else { throw KeychainError(status: status) }
-        guard let data = result as? Data, let value = String(data: data, encoding: .utf8) else {
-            throw UsageError.invalidSession
-        }
-        return value
+    func discardProfile(_ subscription: Subscription) {
+        let path = subscription.provider == .chatGPT
+            ? (subscription.codexManagedProfile == true ? subscription.codexHome : nil)
+            : subscription.cliProfile
+        guard let path else { return }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        guard directory.deletingLastPathComponent().path == Self.profiles(for: subscription.provider).path,
+              UUID(uuidString: directory.lastPathComponent) != nil else { return }
+        try? FileManager.default.removeItem(at: directory)
     }
 
-    static func set(_ value: String, for id: UUID) throws {
-        var attributes = query(id)
-        let secret = Data(value.utf8)
-        let changes = [kSecValueData as String: secret] as CFDictionary
-        var status = SecItemUpdate(attributes as CFDictionary, changes)
-        if status == errSecItemNotFound {
-            attributes[kSecValueData as String] = secret
-            status = SecItemAdd(attributes as CFDictionary, nil)
+    private static func profiles(for provider: Provider) -> URL {
+        let folder = switch provider {
+        case .claude: "Claude"
+        case .gemini: "Antigravity"
+        case .chatGPT: "Codex"
         }
-        guard status == errSecSuccess else { throw KeychainError(status: status) }
-    }
-
-    static func remove(_ id: UUID) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainError(status: status)
-        }
-    }
-}
-
-private struct KeychainError: LocalizedError {
-    let status: OSStatus
-
-    var errorDescription: String? {
-        if status == errSecInteractionNotAllowed {
-            return "Unlock your login Keychain or replace this session in Settings."
-        }
-        return "Keychain couldn’t access this session (\(status))."
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Quota Glance", isDirectory: true)
+            .appendingPathComponent(folder, isDirectory: true)
     }
 }

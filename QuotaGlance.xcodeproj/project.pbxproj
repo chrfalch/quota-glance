@@ -8,9 +8,9 @@
 		A11000000000000000000002 = { isa = PBXNativeTarget; buildConfigurationList = A1100000000000000000000B; buildPhases = ( A11000000000000000000007, A11000000000000000000008, A11000000000000000000009, ); buildRules = (); dependencies = (); name = "Quota Glance"; productName = "Quota Glance"; productReference = A1100000000000000000001D; productType = "com.apple.product-type.application"; };
 		A11000000000000000000003 = { isa = PBXGroup; children = ( A11000000000000000000004, A11000000000000000000006, ); sourceTree = "<group>"; };
 		A11000000000000000000004 = { isa = PBXGroup; children = ( A11000000000000000000014, A11000000000000000000015, A11000000000000000000016, A11000000000000000000017, A11000000000000000000005, A1100000000000000000001B, A1100000000000000000001C, ); path = QuotaGlance; sourceTree = "<group>"; };
-		A11000000000000000000005 = { isa = PBXGroup; children = ( A11000000000000000000018, A11000000000000000000019, A1100000000000000000001A, ); path = Core; sourceTree = "<group>"; };
+		A11000000000000000000005 = { isa = PBXGroup; children = ( A11000000000000000000018, A11000000000000000000019, A1100000000000000000001A, A1100000000000000000001E, ); path = Core; sourceTree = "<group>"; };
 		A11000000000000000000006 = { isa = PBXGroup; children = ( A1100000000000000000001D, ); name = Products; sourceTree = "<group>"; };
-		A11000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( A11000000000000000000028, A11000000000000000000029, A1100000000000000000002A, A1100000000000000000002B, A1100000000000000000002C, A1100000000000000000002D, A1100000000000000000002E, ); runOnlyForDeploymentPostprocessing = 0; };
+		A11000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( A11000000000000000000028, A11000000000000000000029, A1100000000000000000002A, A1100000000000000000002B, A1100000000000000000002C, A1100000000000000000002D, A1100000000000000000002E, A11000000000000000000030, ); runOnlyForDeploymentPostprocessing = 0; };
 		A11000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A11000000000000000000009 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( A1100000000000000000002F, ); runOnlyForDeploymentPostprocessing = 0; };
 		A1100000000000000000000A = { isa = XCConfigurationList; buildConfigurations = ( A1100000000000000000000C, A1100000000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
@@ -24,11 +24,12 @@
 		A11000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
 		A11000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionStore.swift; sourceTree = "<group>"; };
 		A11000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Usage.swift; sourceTree = "<group>"; };
-		A11000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebUsage.swift; sourceTree = "<group>"; };
+		A11000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderCLI.swift; sourceTree = "<group>"; };
 		A1100000000000000000001A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexUsage.swift; sourceTree = "<group>"; };
 		A1100000000000000000001B = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1100000000000000000001C = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1100000000000000000001D = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Quota Glance.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1100000000000000000001E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceSummary.swift; sourceTree = "<group>"; };
 		A11000000000000000000028 = { isa = PBXBuildFile; fileRef = A11000000000000000000014; };
 		A11000000000000000000029 = { isa = PBXBuildFile; fileRef = A11000000000000000000015; };
 		A1100000000000000000002A = { isa = PBXBuildFile; fileRef = A11000000000000000000016; };
@@ -37,6 +38,7 @@
 		A1100000000000000000002D = { isa = PBXBuildFile; fileRef = A11000000000000000000019; };
 		A1100000000000000000002E = { isa = PBXBuildFile; fileRef = A1100000000000000000001A; };
 		A1100000000000000000002F = { isa = PBXBuildFile; fileRef = A1100000000000000000001B; };
+		A11000000000000000000030 = { isa = PBXBuildFile; fileRef = A1100000000000000000001E; };
 	};
 	rootObject = A11000000000000000000001;
 }
